@@ -1192,7 +1192,23 @@ async function giroContato(amb, radice, chiama, registro, pausa, alSalvataggio, 
       + conti.guaste + ' fuori da ogni scala, ' + conti.conCielo + ' con il cielo noto, ' + conti.conAeroporto + ' con un aeroporto entro ' + REP_AERO_KM + ' km'
       + (conti.invecchiate ? ', ' + conti.invecchiate + ' dimenticate perché sparite da un mese' : '') + ') → ' + rep.celle + ' celle');
   } catch (e) { registro.log('  ⚠ reputazione: ' + e.message + ' (i dati delle stazioni non ne risentono)'); }
-  const conteggi = scriviTutto(radice, r.stazioni, a, { chiamate: r.chiamate, durataMs: Date.now() - t0, reputazione: rep.imparate });
+  /* ponte 4 · stazioni di riferimento e pagella: moduli a parte, dentro una protezione (60 s al massimo).
+     Scrivono solo file nuovi; qui tornano solo chiavi nuove per indice.json, aggiunte in coda. L'import è
+     dinamico: un modulo rotto non può impedire al ponte di partire. PONTE_RIFERIMENTI=0 li spegne. */
+  let nuoveChiavi = {};
+  if (!['0', 'off', 'no'].includes(String(amb.PONTE_RIFERIMENTI || '').toLowerCase())) {
+    try {
+      const { passoRiferimenti } = await import('./ponte_riferimenti.mjs');
+      const ris = await passoRiferimenti({ radice, stazioni: r.stazioni, aeroporti: a, adessoMs: Date.now(), chiama, registro, amb, tempoMaxMs: Number(amb.PONTE_RIFERIMENTI_MS) > 0 ? Number(amb.PONTE_RIFERIMENTI_MS) : undefined });
+      nuoveChiavi = ris.extra || {};
+      registro.log('  ✔ riferimenti: ' + ((nuoveChiavi.riferimenti && nuoveChiavi.riferimenti.stazioni) || 0) + ' stazioni'
+        + (nuoveChiavi.riferimenti && nuoveChiavi.riferimenti.errore ? ' (⚠ ' + nuoveChiavi.riferimenti.errore + ')' : '') + ' in ' + Math.round(ris.durataMs / 100) / 10 + ' s');
+    } catch (e) {
+      nuoveChiavi = { riferimenti: { errore: String(e && e.message || e).slice(0, 200) } };
+      registro.log('  ⚠ riferimenti: ' + nuoveChiavi.riferimenti.errore + ' (i dati delle stazioni non ne risentono)');
+    }
+  }
+  const conteggi = scriviTutto(radice, r.stazioni, a, Object.assign({ chiamate: r.chiamate, durataMs: Date.now() - t0, reputazione: rep.imparate }, nuoveChiavi));
   registro.log('  ✔ scritte ' + Object.keys(conteggi).length + ' celle in ' + Math.round((Date.now() - t0) / 1000) + ' s');
   const fatto = { stazioni: r.stazioni.length, aeroporti: a.length, celle: Object.keys(conteggi).length, chiamate: r.chiamate, imparate: rep.imparate };
   if (r.fermatoMsg) fatto.fermato = r.fermatoMsg;      /* il giro è andato, ma Netatmo l'ha fermato a metà: lo sa anche l'allarme */
