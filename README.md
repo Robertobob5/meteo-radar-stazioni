@@ -113,3 +113,52 @@ vicine** → **Run workflow** → accendi **prova_allarme** → **Run workflow**
 lavoro apre la issue «Prova allarme ponte» (dallo stesso account dell'allarme
 vero, con la stessa menzione) e la chiude dopo 2 minuti, senza toccare le
 stazioni né il ramo `dati`. I giri che si prenotano da soli non la accendono mai.
+
+## Stazioni di riferimento e pagella della temperatura (ponte 4)
+
+Dal 16 dicembre 2026 ogni giro legge anche le stazioni ufficiali **ARPAE**
+(dati aperti, licenza CC BY 4.0, nessuna chiave) e misura, notte per notte,
+di quanto sbaglia il conto delle temperature dell'app: per ogni stazione di
+riferimento calcola quello che l'app direbbe a un utente fermo in quel punto
+(solo Netatmo, mai i riferimenti) e lo confronta con la lettura vera dello
+stesso orario. Tutto sta in moduli a parte (`ponte_arpae.mjs`,
+`ponte_pagella_metodi.mjs`, `ponte_pagella.mjs`, `ponte_meteonetwork.mjs`,
+`ponte_riferimenti.mjs`), dentro una protezione di 60 secondi: un suo errore
+non ferma né ritarda celle, reputazione e aeroporti, che escono come sempre.
+Nessuna chiamata Netatmo in più.
+
+File nuovi sul ramo `dati` (quelli di oggi non cambiano né formato né contenuto):
+
+- `riferimenti/<lat>_<lon>.json` — le stazioni di riferimento per cella, mai
+  dentro `celle/`: id `arpae:…`, rete, nome, posizione, quota, `t`, `um`, `td`
+  (con `tdCalcolata` se viene da Magnus), `vento` in km/h, `ts`, `ritardo` in
+  minuti, `pio` (mm nell'ora finita a `tsp`);
+- `pagella/riepilogo.json` — i conti degli ultimi 30 giorni, totali e giorno per
+  giorno: per metodo (R, G, A, B1, B2, C, D, E) × fascia di sole × tipo di
+  notte, `[confronti, somma degli errori, somma degli errori assoluti, oltre 2°]`;
+- `pagella/stazioni/<lat>_<lon>.json` — per ogni stazione di riferimento i conti
+  della notte e l'ultimo confronto con tutti i numeri;
+- `stato/pagella_attese.json` — le stime in attesa della lettura vera (al
+  massimo 3 ore) e le letture già confrontate.
+
+Chiavi nuove di `indice.json`, in coda a quelle di sempre: `riferimenti`
+(aggiornato, stazioni, errore), `celleRif` (stazioni per cella), `fontiRif`
+(per ogni fonte: ultimo successo, stazioni, errore, ritardi), `attribuzioneRif`
+(i testi di attribuzione) e `pagella` (attese, nuove stime, risolte, buttate,
+confronti degli ultimi 30 giorni, errore). Se la parte nuova salta per il tempo
+massimo o per un errore, il motivo sta in `riferimenti.errore`.
+
+**Interruttore:** la variabile d'ambiente `PONTE_RIFERIMENTI=0` (o `off`, `no`)
+spegne tutta la parte nuova; va messa nell'`env` del passo «Giri di letture
+agli orari fissi» del workflow. Il lettore MeteoNetwork resta spento finché
+manca il segreto `METEONETWORK_TOKEN`.
+
+**Le prove** (42, senza rete e senza chiamate a Netatmo):
+
+    node --test prove/*.test.mjs
+
+**Il giro a secco** sui file del ramo `dati` (chiama solo ARPAE, mai Netatmo):
+
+    node prove/giro_a_secco.mjs <cartella con una copia del ramo dati>
+
+Il resoconto completo del lavoro, con i numeri, è in `RESOCONTO_RIFERIMENTI.md`.
