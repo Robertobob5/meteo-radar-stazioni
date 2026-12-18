@@ -199,8 +199,28 @@ Peso: una stima passa da 164 a 182 byte (+18); con 500 attese sono 9 KB in più;
 
 ---
 
-## 11. Stato
+## 11. Stato: su main, e i primi due giri veri
 
-- Ramo di lavoro `claude/trusting-heisenberg-oowu5o`, un commit sopra main (`5d23f1f`). Nessuna pull request, nessun merge. Il push riguarda solo questo ramo: il workflow parte solo a orario o a mano (`schedule`, `workflow_dispatch`), non al push di un ramo.
-- Main non è stato toccato: aspetta la frase «OK ponte 5».
-- Dopo l'OK: il lavoro va su main come al solito; poi i primi due giri veri: durata e chiamate Netatmo (devono restare quelle di prima), quante stime nuove U/NB/M (la riga «pagella: … regola v112» nel log del lavoro e `stato/pagella_attese.json`), errori in `indice.json`.
+- Main è a `61dea33` dalle 14:43 UTC del 18 dicembre, dopo l'«OK ponte 5»: avanzamento semplice del ramo di lavoro, nessuna forzatura, nessuna pull request. Il run in corso e quello già prenotato hanno continuato con il codice vecchio (`actions/checkout` prende il commit registrato alla prenotazione); il primo run con il codice nuovo è il `50319586029`, partito alle 15:29 UTC e concluso verde alle 16:11. La catena dei run è proseguita da sola.
+- I primi due giri con il codice nuovo, orari UTC, con i giri vecchi di oggi come base di confronto:
+
+| giro | durata del giro | chiamate Netatmo | passo riferimenti | stazioni ARPAE | stime nuove | U / NB / M | confronti | errori in `indice.json` |
+|---|---|---|---|---|---|---|---|---|
+| 15:45, fascia c | 220 s | 122 | 2,5 s | 213 | 213 | 213 / 83 / 213 | 219 | nessuno |
+| 16:05, fascia n1 | 381 s | 135 | 2,3 s | 213 | 213 | 213 / 83 / 213 | 191 | nessuno |
+| giri vecchi di oggi | 315–387 s | 123–138 | 2,0–2,1 s | 208–213 | 208–214 | – | 199–218 | nessuno, a parte il 403 qui sotto |
+
+- Le chiavi vecchie di `indice.json` ci sono tutte e nello stesso ordine; `celle/`, `reputazione/`, `aeroporti.json` e `riferimenti/` hanno il formato di sempre. Al primo giro le 292 attese del formato vecchio sono state lette e completate a 11 numeri senza errori: 219 risolte, 19 scadute (3 ore: due giri senza pagella per il 403 di cui sotto), 54 rimaste in attesa. `pagella/riepilogo.json` ha i metodi nuovi dal 18 dicembre; 191 stazioni hanno già `regola112` nell'ultimo confronto.
+- **Primi confronti veri**: le 213 stime delle 15:45 (crepuscolo) risolte alle 16:05, 191 confronti (nebbia 137, coperta 42, senza aeroporto 12), stessi confronti per tutti i metodi:
+
+| metodo | confronti | errore medio | errore assoluto medio | oltre 2° |
+|---|---|---|---|---|
+| R | 109 | −0,62 | 1,55 | 29 |
+| G | 191 | +0,66 | 1,16 | 32 |
+| A (= B1 … E, crepuscolo) | 191 | −0,13 | 1,28 | 42 |
+| **U** | 191 | +0,14 | **0,74** | 15 |
+| **NB** | 79 | +0,09 | **0,57** | 3 |
+| **M** | 191 | +0,11 | **0,71** | 12 |
+
+  Dove c'è NB (79 stazioni): A 0,90 · G 0,69 · U 0,62 · NB 0,57 · **M 0,55**. Dove NB manca (112, M = U): A 1,54 · G 1,49 · U 0,82. I 15 casi di U oltre 2° sono per lo più in collina e montagna con nebbia (Corniolo, Bardi, Ostia Parmense, Selvanizza, Guiglia) o in pianura con la nebbia a macchie (Martorano, Bertinoro, Castel San Pietro); in 9 di essi anche A sbaglia di oltre 1,5°. È un'istantanea del primo crepuscolo: la pagella farà il conto notte per notte.
+- **Da segnalare, non legato al ponte 5**: il run `50312544423` (codice vecchio) ha ricevuto **HTTP 403 da ARPAE in tutti e due i suoi giri** (15:05 e 15:25 UTC). Il passo ha chiuso in meno di un secondo tenendo i riferimenti di prima e saltando la pagella, come previsto dal ponte 4, e il giro è finito regolarmente. Il run successivo, su un'altra macchina, ha avuto 200, e da questa sessione il file rispondeva 200 nello stesso momento. Sembra un blocco passeggero verso l'indirizzo di quel runner. Se si ripete, conviene guardare quante volte l'ora il ponte scarica il file e con quale User-Agent.
