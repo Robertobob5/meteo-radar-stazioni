@@ -14,13 +14,20 @@
    · pagella/stazioni/<cella>.json — per stazione, di notte, con le somme che
      invecchiano come quelle della reputazione (metà dopo 21 giorni)
 
+   PONTE 5 · in coda ai metodi di ieri (R, G, A, B1, B2, C, D, E) ci sono U, NB
+   e M: la regola della v112 nel punto della stazione, senza quella stazione.
+   Stesso formato dei file, tre numeri in più per stima (s) e i tre conti della
+   regola (u = [nU, nN, nB]). I giorni e le stazioni già accumulati restano; per
+   i giorni prima del ponte 5 i metodi nuovi valgono zero confronti. Le stime in
+   attesa scritte col formato vecchio (8 numeri) si completano con null.
+
    Funzioni senza rete e senza orologio nascosto: tutto passa dai parametri.
    ════════════════════════════════════════════════════════════════ */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fasciaSole } from './ponte_stazioni.mjs';
-import { METODI, calcolaMetodi, tipoNotte } from './ponte_pagella_metodi.mjs';
+import { METODI, METODI_VECCHI, METODI_112, calcolaMetodi, tipoNotte, netatmoPer112, calcola112 } from './ponte_pagella_metodi.mjs';
 
 export const PAG_VERSIONE = 1;
 export const ATTESA_MAX_S = 3 * 3600;      /* oltre, la stima si butta */
@@ -66,20 +73,25 @@ export function sommaAlberi(dest, da) {
 
 /**
  * Le stime «di adesso» per ogni stazione di riferimento.
- *   riferimenti: [{ id, nome, la, lo, alt }]   netatmo, rep, aeroporti: come per calcolaMetodi
+ *   riferimenti: [{ id, nome, la, lo, alt, t, ts }]   netatmo, rep, aeroporti: come per calcolaMetodi
  *   tsS: l'istante del giro, in secondi
- * Una stima c'è solo se almeno una Netatmo fresca sta entro 25 km.
+ * Una stima c'è solo se almeno una Netatmo fresca sta entro 25 km (come nel ponte 4: stessi ingressi, stesse stime).
+ * Ponte 5: in coda a s ci sono U, NB e M della regola della v112, calcolata nel punto della stazione con le Netatmo
+ * vicine e TUTTE le altre stazioni di riferimento (mai lei stessa); u = [nU, nN, nB], i conti della regola.
  */
 export function stimeDiAdesso(riferimenti, netatmo, rep, aeroporti, tsS, scaduto = () => false) {
   const fuori = [];
+  const sensori = netatmoPer112(netatmo, rep);
+  const ufficiali = riferimenti.map(r => ({ id: r.id, nome: r.nome, la: r.la, lo: r.lo, alt: r.alt, t: r.t, ts: r.ts }));
   for (const r of riferimenti) {
     if (scaduto()) throw new Error('tempo scaduto');
     if (!finito(Number(r.la)) || !finito(Number(r.lo))) continue;
     const punto = { la: Number(r.la), lo: Number(r.lo), alt: finito(Number(r.alt)) ? Number(r.alt) : NaN, ts: tsS };
     const m = calcolaMetodi(punto, netatmo, rep, aeroporti);
     if (!m.vicine || m.G === null) continue;
+    const n = calcola112(punto, sensori, ufficiali.filter(u => u.id !== r.id), tsS);
     fuori.push({ i: r.id, t: tsS, n: m.notte ? 1 : 0, f: fasciaSole(m.sole) || 'c', k: tipoNotte(punto, aeroporti),
-                 a: m.aeroporto || '', r: m.rif, v: m.vicine, s: METODI.map(x => m[x]) });
+                 a: m.aeroporto || '', r: m.rif, v: m.vicine, s: METODI_VECCHI.map(x => m[x]).concat(METODI_112.map(x => n[x])), u: [n.nU, n.nN, n.nB] });
   }
   return fuori;
 }
@@ -137,7 +149,7 @@ export function aggiornaRiepilogo(riepilogo, risolte, adessoMs) {
   for (const x of risolte) {
     const g = giornoDi(x.attesa.t);
     const albero = ri.giorni[g] || (ri.giorni[g] = {});
-    METODI.forEach((m, i) => { if (x.errori[i] !== null) aggiungiErrore(foglia(albero, m, x.attesa.f, x.attesa.k), x.errori[i]); });
+    METODI.forEach((m, i) => { if (finito(x.errori[i])) aggiungiErrore(foglia(albero, m, x.attesa.f, x.attesa.k), x.errori[i]); });   /* ponte 5: una stima che manca (null o assente) non conta */
   }
   const oggi = giornoDi(adessoMs / 1000);
   for (const g of Object.keys(ri.giorni)) if (giorniFra(g, oggi) >= GIORNI_RIEPILOGO) delete ri.giorni[g];
@@ -232,11 +244,13 @@ export function aggiornaStazioni(memoria, risolte, riferimenti, adessoMs) {
     st.visto = oggi;
     if (a.n === 1) {
       const per = st.notte[a.k] || (st.notte[a.k] = {});
-      METODI.forEach((m, i) => { if (x.errori[i] !== null) aggiungiErrore(per[m] || (per[m] = contoVuoto()), x.errori[i]); });
+      METODI.forEach((m, i) => { if (finito(x.errori[i])) aggiungiErrore(per[m] || (per[m] = contoVuoto()), x.errori[i]); });
     }
     const stime = {}, errori = {};
-    METODI.forEach((m, i) => { stime[m] = a.s[i]; errori[m] = x.errori[i]; });
-    st.ultimo = { ts: a.t, veroTs: x.veroTs, vero: x.vero, notte: a.n === 1, fascia: a.f, tipo: a.k, aeroporto: a.a || null, rif: a.r, vicine: a.v, stime, errori };
+    METODI.forEach((m, i) => { stime[m] = finito(a.s[i]) ? a.s[i] : null; errori[m] = finito(x.errori[i]) ? x.errori[i] : null; });
+    /* ponte 5: i conti della regola della v112 (quante ufficiali in U, quanti sensori nel gruppo N, quanti scarti in B) */
+    const regola112 = Array.isArray(a.u) && a.u.length === 3 ? { nU: a.u[0], nN: a.u[1], nB: a.u[2] } : null;
+    st.ultimo = { ts: a.t, veroTs: x.veroTs, vero: x.vero, notte: a.n === 1, fascia: a.f, tipo: a.k, aeroporto: a.a || null, rif: a.r, vicine: a.v, stime, errori, regola112 };
   }
   return memoria;
 }
@@ -260,10 +274,12 @@ export function stazioniPerCella(memoria, adessoMs) {
 
 /* ————————————————— le attese ————————————————— */
 
+/** ponte 5 · un'attesa scritta col formato di ieri (8 stime) si completa con null per i metodi nuovi: niente si perde, niente si inventa */
+export const completaAttesa = a => (a.s.length === METODI.length ? a : Object.assign({}, a, { s: a.s.concat(new Array(METODI.length - a.s.length).fill(null)) }));
 export function leggiAttese(radice) {
   const j = leggiJson(path.join(radice, ...FILE_ATTESE), null);
   const buone = j && j.versione === PAG_VERSIONE && Array.isArray(j.attese)
-    ? j.attese.filter(a => a && typeof a.i === 'string' && finito(a.t) && Array.isArray(a.s) && a.s.length === METODI.length) : [];
+    ? j.attese.filter(a => a && typeof a.i === 'string' && finito(a.t) && Array.isArray(a.s) && (a.s.length === METODI.length || a.s.length === METODI_VECCHI.length)).map(completaAttesa) : [];
   const usate = new Set(j && Array.isArray(j.usate) ? j.usate.filter(u => typeof u === 'string' && u.includes('@')) : []);
   return { attese: buone, usate };
 }

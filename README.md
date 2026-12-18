@@ -162,3 +162,38 @@ manca il segreto `METEONETWORK_TOKEN`.
     node prove/giro_a_secco.mjs <cartella con una copia del ramo dati>
 
 Il resoconto completo del lavoro, con i numeri, è in `RESOCONTO_RIFERIMENTI.md`.
+
+## La pagella misura la regola della v112 (ponte 5)
+
+Dal 17 dicembre 2026 l'app v112 calcola la temperatura di notte con una regola
+nuova: dove ci sono stazioni di riferimento usa quelle (scelte per distanza e
+quota) insieme ai sensori di casa corretti. La pagella ora misura anche quella
+regola, notte per notte e in tutte le fasce del sole: in coda ai metodi di
+sempre (R, G, A, B1, B2, C, D, E) ci sono **U**, **NB** e **M**, cioè i tre
+numeri della regola calcolata nel punto di ogni stazione di riferimento
+**senza usare quella stazione** (tutte le altre sì), poi confrontati con la sua
+lettura vera a parità di orario.
+
+- `ponte_regola112.mjs` — la regola dell'app, copiata **identica** (costanti
+  comprese) fra i segni `v112-puro-inizio` e `v112-puro-fine`; l'unica aggiunta
+  è `export`. La prova `prove/regola112.test.mjs` la confronta carattere per
+  carattere con `prove/regola112_v112.txt`: se la regola cambia nell'app si
+  ricopiano tutti e due.
+- `ponte_pagella_metodi.mjs` → `calcola112` la chiama con le Netatmo del giro
+  (`guasta` = reputazione solida e |f| > 4) in un rettangolo di ±0,7° × ±1°
+  attorno alla stazione e con tutte le altre stazioni di riferimento.
+- I file restano quelli del ponte 4, con tre numeri in più per stima (`s`) e i
+  conti della regola (`u` = [nU, nN, nB] nelle attese, `regola112` nell'ultimo
+  confronto di `pagella/stazioni/`). I giorni già accumulati restano: per i
+  giorni prima del ponte 5 i metodi nuovi valgono zero confronti. Celle,
+  reputazione, aeroporti, `riferimenti/` e le chiavi di `indice.json` non
+  cambiano; nessuna chiamata in più.
+
+Le prove sono 52 (`node --test prove/*.test.mjs`). Sui dati veri:
+
+    node prove/ponte5_dati_veri.mjs <copia del ramo dati> <realtime.jsonl> <adessoMs> [codice di ieri]
+    node prove/giro_finto.mjs <copia del ramo dati> <realtime.jsonl> <adessoMs> [codice di ieri]
+
+(la seconda lancia davvero `node ponte_stazioni.mjs` con la rete finta di
+`prove/rete_finta.mjs`: ARPAE sì, ARPAE giù, interruttore spento). Il resoconto
+del lavoro è in `RESOCONTO_PONTE5.md`.

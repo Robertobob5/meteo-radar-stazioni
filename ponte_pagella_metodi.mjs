@@ -15,11 +15,29 @@
      D  · «rugiada»: la rugiada delle vicine più il «difetto» minimo t − rugiada
      E  · «quartile»: 25° percentile delle vicine corrette
    Di giorno B1, B2, C, D ed E valgono come A.
+
+   PONTE 5 · in coda, tre metodi che NON seguono la regola qui sopra: sono la
+   regola della temperatura di notte dell'app v112 (ponte_regola112.mjs,
+   copiata identica), calcolata nel punto di una stazione di riferimento
+   SENZA quella stazione, con le Netatmo vicine e TUTTE le altre ufficiali.
+     U  · la mediana pesata delle 3 ufficiali più vicine (distanza con quota)
+     NB · il gruppo Netatmo attorno al punto, corretto con lo scarto mediano
+          gruppo − ufficiale misurato attorno alle ufficiali vicine
+     M  · la media di U e NB (o quello dei due che c'è)
+   Si calcolano in tutte le fasce, anche di giorno: l'app oggi li usa solo di
+   notte, la pagella deve dire se un domani possono valere anche di giorno.
    ════════════════════════════════════════════════════════════════ */
 
 import { distanzaKm, altezzaSole, QUOTE_AERO } from './ponte_stazioni.mjs';
+import { stimaNotte112 } from './ponte_regola112.mjs';
 
-export const METODI = ['R', 'G', 'A', 'B1', 'B2', 'C', 'D', 'E'];
+export const METODI_VECCHI = ['R', 'G', 'A', 'B1', 'B2', 'C', 'D', 'E'];   /* i conti di ieri: stessi ingressi, stessi numeri */
+export const METODI_112 = ['U', 'NB', 'M'];                                 /* ponte 5: la regola della v112 */
+export const METODI = METODI_VECCHI.concat(METODI_112);
+/* ponte 5 · alla regola si passano solo le Netatmo in un rettangolo attorno al punto: mezzo lato di 0,7° di
+   latitudine (78 km) e 1° di longitudine (79 km a 44,5° N). La regola guarda i sensori entro 8 km dal punto e
+   dalle ufficiali utili, che stanno entro 45 km: 45 + 8 = 53 km, il rettangolo basta e il conto non cambia. */
+export const RETTANGOLO_112 = { la: 0.7, lo: 1.0 };
 export const GRADIENTE = 0.0065;
 export const FRESCHE_S = 45 * 60;
 export const RAGGIO_KM = 25;
@@ -156,7 +174,7 @@ export function calcolaMetodi(punto, netatmo, rep, aeroporti) {
   const rif = rifAeroporto(punto, aeroporti);
   const V = vicine(punto, netatmo);
   const fuori = { notte, sole: arrot(sole), rif: rif ? arrot(rif.t) : null, aeroporto: rif ? rif.icao : null, vicine: V.length };
-  for (const m of METODI) fuori[m] = null;
+  for (const m of METODI_VECCHI) fuori[m] = null;                    /* ponte 5: qui solo i metodi di ieri, con le stesse chiavi di prima */
   fuori.R = rif ? arrot(rif.t) : null;
   if (!V.length) return fuori;
 
@@ -199,6 +217,42 @@ export function calcolaMetodi(punto, netatmo, rep, aeroporti) {
   const E = valE.length >= 4 ? percentile(valE, 0.25) : B2;
   fuori.E = arrot(E);
   return fuori;
+}
+
+/* ————————————————— ponte 5 · la regola della v112 nel punto di una stazione, senza di lei ————————————————— */
+
+/**
+ * Le Netatmo del giro come le vuole la regola della v112: la, lo, alt, t, ts e «guasta» = reputazione solida
+ * e |f| > 4 (lo stesso scarto dei metodi vecchi). Si prepara UNA volta per giro, non una per stazione.
+ *   netatmo: [{ id, la, lo, alt, t, ts }]   rep: come per calcolaMetodi
+ */
+export function netatmoPer112(netatmo, rep) {
+  const repDi = typeof rep === 'function' ? rep : rep instanceof Map ? (id => rep.get(id)) : (id => (rep || {})[id]);
+  const fuori = [];
+  for (const s of netatmo || []) {
+    if (!s) continue;
+    const la = num112(s.la), lo = num112(s.lo), alt = num112(s.alt), t = num112(s.t), ts = num112(s.ts);
+    if (!finito(la) || !finito(lo) || !finito(alt) || !finito(t) || !finito(ts)) continue;     /* la regola li salterebbe comunque (alt null compreso) */
+    const r = repDi(String(s.id));
+    fuori.push({ la, lo, alt, t, ts, guasta: solida(r) && Math.abs(r.f) > 4 });
+  }
+  return fuori;
+}
+/** i numeri come li legge la regola dell'app: numeri o stringhe numeriche; null, undefined e il resto sono NaN (Number(null) sarebbe 0) */
+const num112 = x => { const n = typeof x === 'string' ? Number(x) : x; return typeof n === 'number' && finito(n) ? n : NaN; };
+
+/**
+ * U, NB e M della regola della v112 nel punto di una stazione di riferimento, SENZA quella stazione.
+ *   punto: { la, lo, alt }   sensori: da netatmoPer112   ufficiali: TUTTE le altre stazioni di riferimento
+ *   [{ nome, la, lo, alt, t, ts }] (il chiamante toglie la stazione stessa)   tsS: l'orario della stima
+ * Torna { U, NB, M } arrotondati a due decimali come gli altri metodi (null dove mancano) e i conti nU, nN, nB.
+ */
+export function calcola112(punto, sensori, ufficiali, tsS) {
+  const la = num112(punto.la), lo = num112(punto.lo);
+  const vicini = [];
+  if (finito(la) && finito(lo)) for (const s of sensori || []) if (Math.abs(s.la - la) <= RETTANGOLO_112.la && Math.abs(s.lo - lo) <= RETTANGOLO_112.lo) vicini.push(s);
+  const r = stimaNotte112({ punto: { la, lo, quota: num112(punto.alt) }, adessoS: tsS, netatmo: vicini, ufficiali });
+  return { U: arrot(r.U), NB: arrot(r.NB), M: arrot(r.M), nU: r.nU, nN: r.nN, nB: r.nB };
 }
 
 /* ————————————————— il tipo di notte, dal METAR ————————————————— */

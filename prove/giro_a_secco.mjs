@@ -30,7 +30,7 @@ const vicini = rif.filter(r => distanzaKm(OZ[0], OZ[1], r.la, r.lo) <= 25).sort(
 console.log('\nStazioni ARPAE entro 25 km da Ozzano: ' + vicini.length + ' (stime alle ' + new Date(tsS * 1000).toISOString() + ')');
 console.log(['stazione', 'rete', 'km', 'quota', 'T', 'Um', 'ritardo', 'tipo', ...METODI, 'vero', 'Δts(min)'].join(' | '));
 const lettureDi = new Map(sc.stazioni.map(s => [s.id, s.letture.map(l => ({ ts: l.ts, t: l.t }))]));
-const stime = stimeDiAdesso(vicini, netatmo, rep, aerop, tsS);
+const stime = stimeDiAdesso(rif, netatmo, rep, aerop, tsS);        /* ponte 5: tutte le stazioni, perché U, NB e M usano le altre ufficiali; la tabella mostra solo le vicine */
 const risolte = risolvi(stime, lettureDi, tsS + 3600, { aspetta: false }).risolte;
 const daId = new Map(risolte.map(x => [x.attesa.i, x]));
 const daIdS = new Map(stime.map(x => [x.i, x]));

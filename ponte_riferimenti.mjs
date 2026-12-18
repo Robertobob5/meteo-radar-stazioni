@@ -23,6 +23,7 @@ import { scaricaArpae, perFileRiferimenti, ARPAE_ATTRIBUZIONE } from './ponte_ar
 import { leggiMeteoNetwork, MN_ATTRIBUZIONE } from './ponte_meteonetwork.mjs';
 import { stimeDiAdesso, risolvi, leggiAttese, leggiRiepilogo, aggiornaRiepilogo, leggiStazioniPagella, aggiornaStazioni,
          stazioniPerCella, cellaDi, leggiJson, PAG_VERSIONE, FILE_ATTESE } from './ponte_pagella.mjs';
+import { METODI_VECCHI } from './ponte_pagella_metodi.mjs';
 
 export const TEMPO_MAX_RIF_MS = 60000;
 export const CHIAVI_NUOVE = ['riferimenti', 'celleRif', 'fontiRif', 'attribuzioneRif', 'pagella'];
@@ -122,6 +123,9 @@ export async function passoRiferimenti(opz) {
         const filtroStaz = stazioniPerCella(memoria, adessoMs);
         const attFuori = ris.restano.concat(nuove);
         pag.attese = attFuori.length; pag.nuoveStime = nuove.length; pag.risolte = ris.risolte.length; pag.buttate = ris.buttate; pag.confronti30g = riepilogo.confronti;
+        /* ponte 5 · quante stime nuove hanno la regola della v112 (solo nel registro: indice.json resta com'è) */
+        const con112 = k => nuove.filter(a => Number.isFinite(a.s[k])).length, i0 = METODI_VECCHI.length;
+        registro.log('  · pagella: ' + nuove.length + ' stime nuove, ' + ris.risolte.length + ' confronti; regola v112: U ' + con112(i0) + ', NB ' + con112(i0 + 1) + ', M ' + con112(i0 + 2));
         scritture = { riepilogo, filtroStaz, attese: { versione: PAG_VERSIONE, aggiornato: adessoMs, attese: attFuori, usate: [...ris.usate].sort() } };
       } catch (e) { pag.errore = messaggio(e); registro.log('  ⚠ pagella: ' + pag.errore + ' (celle, reputazione e aeroporti non ne risentono)'); }
     }
